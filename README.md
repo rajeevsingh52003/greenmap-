@@ -1,0 +1,46 @@
+# Agent for Git Commits
+
+A small command-line tool that looks at the unfinished work in your projects and
+shows how it could be split into clean, safe commits.
+
+Version 0.1 is **preview only**: it never commits, pushes or edits anything.
+
+## What it does
+
+- Checks that each folder is its own git repo with an `origin` remote
+- Blocks `.env` files, credentials, build output and files over 10 MB
+- Scans changed files for likely secrets, and reports the line but never the secret
+- Groups changes by type and folder, and suggests a message for each commit
+
+The secret scan uses a few simple patterns. It can miss secrets, so still review
+your changes.
+
+## Run it
+
+You need Python 3.10 or newer and Git. There is nothing else to install.
+
+```
+python -m commit_agent path/to/project
+python -m commit_agent project1 project2 --email you@example.com
+```
+
+Example output:
+
+```
+== my-app
+1. feat: add 2 files in src
+     added: src/cart.py
+     added: src/checkout.py
+2. docs: update README.md
+     modified: README.md
+Blocked:
+     .env (environment file)
+```
+
+## Run the tests
+
+```
+python -m unittest
+```
+
+See [ROADMAP.md](ROADMAP.md) for what comes next.
