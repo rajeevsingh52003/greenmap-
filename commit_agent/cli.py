@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .checks import check_file
+from .config import Config, ConfigError, load
 from .planner import PlannedCommit, plan
 from .repo import Change, RepoError, changed_files, validate
 
@@ -67,16 +68,27 @@ def main(argv: list[str] | None = None) -> int:
         prog="commit-agent",
         description="Preview safe, well-grouped commits. Never changes your repos.",
     )
-    parser.add_argument("repos", nargs="+", type=Path, help="project folders to check")
+    parser.add_argument("repos", nargs="*", type=Path, help="project folders to check")
     parser.add_argument("--email", help="skip repos whose git user.email is different")
+    parser.add_argument("--config", type=Path, help="JSON file with repos and email")
     parser.add_argument("--json", action="store_true", help="print the preview as JSON")
     args = parser.parse_args(argv)
 
+    try:
+        config = load(args.config) if args.config else Config()
+    except ConfigError as error:
+        parser.error(str(error))
+    # Anything typed on the command line wins over the config file.
+    repos = args.repos or config.repos
+    email = args.email or config.email
+    if not repos:
+        parser.error("name at least one project folder, or list them in a --config file")
+
     failed = False
     results = []
-    for root in args.repos:
+    for root in repos:
         try:
-            report = inspect(root, args.email)
+            report = inspect(root, email)
         except RepoError as error:
             failed = True
             print(f"== {root}\nSkipped: {error}", file=sys.stderr)
