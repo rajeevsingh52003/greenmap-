@@ -2,7 +2,7 @@
 
 Each item is small enough to build and test in one sitting. Work from the top.
 
-- [ ] Add `--json` output to the preview
+- [x] Add `--json` output to the preview
 - [ ] Read the list of repos and the email from a config file
 - [ ] Let a project ignore known false alarms with `.commitagentignore`
 - [ ] Scan staged content as well as the files on disk

@@ -37,6 +37,35 @@ Blocked:
      .env (environment file)
 ```
 
+### JSON output
+
+Add `--json` to get the same preview in a form other programs can read:
+
+```
+python -m commit_agent path/to/project --json
+```
+
+```json
+[
+  {
+    "repo": "path/to/project",
+    "name": "project",
+    "commits": [
+      {
+        "message": "docs: update README.md",
+        "files": [{"status": "modified", "path": "README.md"}]
+      }
+    ],
+    "blocked": [
+      {"status": "added", "path": ".env", "reason": "environment file"}
+    ]
+  }
+]
+```
+
+The output is always one list with one entry per project. A project that was
+skipped has only `repo` and `error`, and the exit code is 1.
+
 ## Run the tests
 
 ```
