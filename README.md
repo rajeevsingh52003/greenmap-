@@ -37,6 +37,26 @@ Blocked:
      .env (environment file)
 ```
 
+### Config file
+
+To avoid typing the same folders each time, list them in a file such as
+`commit-agent.json`:
+
+```json
+{
+  "email": "you@example.com",
+  "repos": ["project1", "~/code/project2"]
+}
+```
+
+```
+python -m commit_agent --config commit-agent.json
+```
+
+Both settings are optional. Relative paths start at the config file's folder.
+Folders or an `--email` typed on the command line replace the ones in the file.
+This repo's `.gitignore` skips `commit-agent.json`, because it holds your email.
+
 ### JSON output
 
 Add `--json` to get the same preview in a form other programs can read:
