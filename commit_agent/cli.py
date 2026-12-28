@@ -1,15 +1,26 @@
 """Command line: preview the commits the agent would make."""
 
 import argparse
+import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from .checks import check_file
-from .planner import plan
-from .repo import RepoError, changed_files, validate
+from .planner import PlannedCommit, plan
+from .repo import Change, RepoError, changed_files, validate
 
 
-def preview(root: Path, email: str | None = None) -> str:
+@dataclass(frozen=True)
+class Report:
+    """What the agent found in one repo, before it is turned into text or JSON."""
+
+    name: str
+    commits: list[PlannedCommit]
+    blocked: list[tuple[Change, str]]
+
+
+def inspect(root: Path, email: str | None = None) -> Report:
     validate(root, email)
     safe, blocked = [], []
     for change in changed_files(root):
@@ -18,17 +29,37 @@ def preview(root: Path, email: str | None = None) -> str:
             blocked.append((change, reason))
         else:
             safe.append(change)
+    return Report(root.resolve().name, plan(safe), blocked)
 
-    lines = [f"== {root.resolve().name}"]
-    if not safe and not blocked:
+
+def as_text(report: Report) -> str:
+    lines = [f"== {report.name}"]
+    if not report.commits and not report.blocked:
         lines.append("Nothing to commit.")
-    for number, commit in enumerate(plan(safe), start=1):
+    for number, commit in enumerate(report.commits, start=1):
         lines.append(f"{number}. {commit.message}")
         lines.extend(f"     {c.status}: {c.path}" for c in commit.changes)
-    if blocked:
+    if report.blocked:
         lines.append("Blocked:")
-        lines.extend(f"     {c.path} ({reason})" for c, reason in blocked)
+        lines.extend(f"     {c.path} ({reason})" for c, reason in report.blocked)
     return "\n".join(lines)
+
+
+def as_dict(report: Report) -> dict:
+    return {
+        "name": report.name,
+        "commits": [
+            {
+                "message": commit.message,
+                "files": [{"status": c.status, "path": c.path} for c in commit.changes],
+            }
+            for commit in report.commits
+        ],
+        "blocked": [
+            {"status": c.status, "path": c.path, "reason": reason}
+            for c, reason in report.blocked
+        ],
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,13 +69,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("repos", nargs="+", type=Path, help="project folders to check")
     parser.add_argument("--email", help="skip repos whose git user.email is different")
+    parser.add_argument("--json", action="store_true", help="print the preview as JSON")
     args = parser.parse_args(argv)
 
     failed = False
+    results = []
     for root in args.repos:
         try:
-            print(preview(root, args.email))
+            report = inspect(root, args.email)
         except RepoError as error:
             failed = True
             print(f"== {root}\nSkipped: {error}", file=sys.stderr)
+            results.append({"repo": str(root), "error": str(error)})
+            continue
+        if args.json:
+            results.append({"repo": str(root), **as_dict(report)})
+        else:
+            print(as_text(report))
+    if args.json:
+        # One list for all repos, so the whole output is a single JSON document.
+        print(json.dumps(results, indent=2))
     return 1 if failed else 0

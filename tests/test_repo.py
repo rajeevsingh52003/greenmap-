@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from commit_agent.cli import preview
+from commit_agent.cli import as_text, inspect
 from commit_agent.repo import Change, RepoError, git, parse_status, validate
 
 
@@ -54,7 +54,7 @@ class RealRepoTests(unittest.TestCase):
         (self.root / "app.py").write_text("print('hi')\n")
         (self.root / ".env").write_text("X=1\n")
         before = git(self.root, "status", "--porcelain")
-        result = preview(self.root)
+        result = as_text(inspect(self.root))
         self.assertIn("feat: add app.py", result)
         self.assertIn(".env (environment file)", result)
         self.assertEqual(git(self.root, "status", "--porcelain"), before)
