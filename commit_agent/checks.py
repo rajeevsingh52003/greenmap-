@@ -4,6 +4,7 @@ import re
 from pathlib import Path, PurePosixPath
 
 MAX_BYTES = 10 * 1024 * 1024
+TOO_LARGE = "larger than 10 MB"
 
 BUILD_DIRS = {
     "node_modules", "build", "dist", "target", "__pycache__",
@@ -48,12 +49,12 @@ def check_text(text: str) -> str | None:
 
 def check_file(root: Path, path: str) -> str | None:
     """Run every check on one changed file. Deleted files only need the path check."""
-    reason = check_path(path)
-    if reason:
-        return reason
     full = root / path
-    if full.is_symlink() or not full.is_file():
-        return None
-    if full.stat().st_size > MAX_BYTES:
-        return "larger than 10 MB"
+    is_regular = full.is_file() and not full.is_symlink()
+    # Size comes first: it is never a false alarm, so nothing may hide it.
+    if is_regular and full.stat().st_size > MAX_BYTES:
+        return TOO_LARGE
+    reason = check_path(path)
+    if reason or not is_regular:
+        return reason
     return check_text(full.read_text(encoding="utf-8", errors="ignore"))

@@ -54,6 +54,14 @@ class CheckFileTests(unittest.TestCase):
                     checks.check_file(Path(folder), "data.csv"), "larger than 10 MB"
                 )
 
+    def test_reports_size_before_any_other_reason(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "fake.pem").write_text("12345")
+            with patch.object(checks, "MAX_BYTES", 4):
+                self.assertEqual(
+                    checks.check_file(Path(folder), "fake.pem"), checks.TOO_LARGE
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
