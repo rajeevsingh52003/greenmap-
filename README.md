@@ -57,6 +57,26 @@ Both settings are optional. Relative paths start at the config file's folder.
 Folders or an `--email` typed on the command line replace the ones in the file.
 This repo's `.gitignore` skips `commit-agent.json`, because it holds your email.
 
+### Ignore false alarms
+
+If a file is blocked but you know it is safe, such as a fake key used in tests,
+list it in a file called `.commitagentignore` at the top of that project:
+
+```
+# Fake certificates for the tests
+tests/certs/
+tests/*.pem
+docs/setup.md
+```
+
+- Each path starts at the project's top folder
+- `*` matches any text inside one folder or file name, but not across a `/`
+- A path ending in `/` covers everything inside that folder
+
+The file is then planned as normal, but the preview still lists it under
+"Allowed by .commitagentignore" with the reason. A match turns off every warning
+for that file, so keep the list short. Files over 10 MB always stay blocked.
+
 ### JSON output
 
 Add `--json` to get the same preview in a form other programs can read:
@@ -78,7 +98,8 @@ python -m commit_agent path/to/project --json
     ],
     "blocked": [
       {"status": "added", "path": ".env", "reason": "environment file"}
-    ]
+    ],
+    "allowed": []
   }
 ]
 ```

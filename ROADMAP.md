@@ -4,7 +4,7 @@ Each item is small enough to build and test in one sitting. Work from the top.
 
 - [x] Add `--json` output to the preview
 - [x] Read the list of repos and the email from a config file
-- [ ] Let a project ignore known false alarms with `.commitagentignore`
+- [x] Let a project ignore known false alarms with `.commitagentignore`
 - [ ] Scan staged content as well as the files on disk
 - [ ] Show added and removed line counts for each planned commit
 - [ ] Detect a project's test command (Python, Node, Gradle)
