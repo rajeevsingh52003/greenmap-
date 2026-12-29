@@ -6,8 +6,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .checks import check_file
+from .checks import TOO_LARGE, check_file
 from .config import Config, ConfigError, load
+from .ignore import IGNORE_FILE, is_ignored, load as load_ignore
 from .planner import PlannedCommit, plan
 from .repo import Change, RepoError, changed_files, validate
 
@@ -19,18 +20,22 @@ class Report:
     name: str
     commits: list[PlannedCommit]
     blocked: list[tuple[Change, str]]
+    allowed: list[tuple[Change, str]]  # warnings the project chose to ignore
 
 
 def inspect(root: Path, email: str | None = None) -> Report:
     validate(root, email)
-    safe, blocked = [], []
+    patterns = load_ignore(root)
+    safe, blocked, allowed = [], [], []
     for change in changed_files(root):
         reason = None if change.status == "deleted" else check_file(root, change.path)
-        if reason:
+        if reason and (reason == TOO_LARGE or not is_ignored(change.path, patterns)):
             blocked.append((change, reason))
-        else:
-            safe.append(change)
-    return Report(root.resolve().name, plan(safe), blocked)
+            continue
+        if reason:
+            allowed.append((change, reason))
+        safe.append(change)
+    return Report(root.resolve().name, plan(safe), blocked, allowed)
 
 
 def as_text(report: Report) -> str:
@@ -43,6 +48,9 @@ def as_text(report: Report) -> str:
     if report.blocked:
         lines.append("Blocked:")
         lines.extend(f"     {c.path} ({reason})" for c, reason in report.blocked)
+    if report.allowed:
+        lines.append(f"Allowed by {IGNORE_FILE}:")
+        lines.extend(f"     {c.path} ({reason})" for c, reason in report.allowed)
     return "\n".join(lines)
 
 
@@ -59,6 +67,10 @@ def as_dict(report: Report) -> dict:
         "blocked": [
             {"status": c.status, "path": c.path, "reason": reason}
             for c, reason in report.blocked
+        ],
+        "allowed": [
+            {"status": c.status, "path": c.path, "reason": reason}
+            for c, reason in report.allowed
         ],
     }
 

@@ -4,7 +4,9 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from commit_agent import checks
 from commit_agent.cli import main
 from commit_agent.repo import git
 
@@ -39,6 +41,7 @@ class CliTests(unittest.TestCase):
             "blocked": [
                 {"status": "added", "path": ".env", "reason": "environment file"},
             ],
+            "allowed": [],
         }])
 
     def test_json_never_contains_the_secret(self):
@@ -63,6 +66,31 @@ class CliTests(unittest.TestCase):
     def test_text_is_still_the_default(self):
         code, out, _ = self.run_cli(self.root)
         self.assertEqual((code, out), (0, "== my-app\nNothing to commit.\n"))
+
+    def test_ignored_warning_is_planned_but_still_shown(self):
+        (self.root / ".commitagentignore").write_text("fake.pem\n")
+        (self.root / "fake.pem").write_text("not a key\n")
+        (self.root / "real.pem").write_text("not listed\n")
+        _, out, _ = self.run_cli("--json", self.root)
+        report = json.loads(out)[0]
+        planned = [f["path"] for c in report["commits"] for f in c["files"]]
+        self.assertIn("fake.pem", planned)
+        self.assertNotIn("real.pem", planned)
+        self.assertEqual([f["path"] for f in report["allowed"]], ["fake.pem"])
+        self.assertEqual([f["path"] for f in report["blocked"]], ["real.pem"])
+        _, out, _ = self.run_cli(self.root)
+        self.assertIn(
+            "Allowed by .commitagentignore:\n     fake.pem (credentials file)", out
+        )
+
+    def test_large_files_cannot_be_ignored(self):
+        (self.root / ".commitagentignore").write_text("fake.pem\n")
+        (self.root / "fake.pem").write_text("x" * 50)
+        with patch.object(checks, "MAX_BYTES", 40):
+            _, out, _ = self.run_cli("--json", self.root)
+        report = json.loads(out)[0]
+        self.assertEqual(report["allowed"], [])
+        self.assertEqual(report["blocked"][0]["reason"], checks.TOO_LARGE)
 
 
 if __name__ == "__main__":
