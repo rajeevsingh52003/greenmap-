@@ -3,7 +3,9 @@ import unittest
 from pathlib import Path
 
 from commit_agent.cli import as_text, inspect
-from commit_agent.repo import Change, RepoError, git, parse_status, validate
+from commit_agent.repo import (
+    Change, RepoError, git, parse_status, staged_contents, validate,
+)
 
 
 class ParseStatusTests(unittest.TestCase):
@@ -58,6 +60,27 @@ class RealRepoTests(unittest.TestCase):
         self.assertIn("feat: add app.py", result)
         self.assertIn(".env (environment file)", result)
         self.assertEqual(git(self.root, "status", "--porcelain"), before)
+
+    def test_reads_staged_versions_not_the_disk(self):
+        # Awkward contents: no final newline, empty, blank lines, not text.
+        files = {
+            "a.txt": b"one", "b c.txt": b"", "sub/d.txt": b"\n\nx\n", "e.bin": b"\0\xff",
+        }
+        (self.root / "sub").mkdir()
+        git(self.root, "config", "core.autocrlf", "false")
+        for path, content in files.items():
+            (self.root / path).write_bytes(content)
+        (self.root / "big.txt").write_bytes(b"x" * 50)
+        git(self.root, "add", ".")
+        (self.root / "a.txt").write_bytes(b"changed later")
+        (self.root / "new.txt").write_bytes(b"not staged")
+        self.assertEqual(
+            staged_contents(self.root, 40), {**files, "big.txt": None}
+        )
+
+    def test_nothing_staged(self):
+        (self.root / "new.txt").write_text("not staged")
+        self.assertEqual(staged_contents(self.root, 40), {})
 
 
 if __name__ == "__main__":
