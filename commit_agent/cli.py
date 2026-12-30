@@ -9,6 +9,7 @@ from pathlib import Path
 from . import checks
 from .config import Config, ConfigError, load
 from .ignore import IGNORE_FILE, is_ignored, load as load_ignore
+from .lines import LineCount, count_lines
 from .planner import PlannedCommit, plan
 from .repo import Change, RepoError, changed_files, staged_contents, validate
 
@@ -21,6 +22,7 @@ class Report:
     commits: list[PlannedCommit]
     blocked: list[tuple[Change, str]]
     allowed: list[tuple[Change, str]]  # warnings the project chose to ignore
+    lines: dict[Change, LineCount]
 
 
 def find_problem(
@@ -54,7 +56,20 @@ def inspect(root: Path, email: str | None = None) -> Report:
         if reason:
             allowed.append((change, reason))
         safe.append(change)
-    return Report(root.resolve().name, plan(safe), blocked, allowed)
+    return Report(
+        root.resolve().name, plan(safe), blocked, allowed, count_lines(root, safe)
+    )
+
+
+def total_lines(report: Report, commit: PlannedCommit) -> tuple[int, int, int]:
+    """Return the lines added, the lines removed and the number of binary files."""
+    counts = [report.lines[change] for change in commit.changes]
+    text = [count for count in counts if count is not None]
+    return (
+        sum(added for added, _ in text),
+        sum(removed for _, removed in text),
+        len(counts) - len(text),
+    )
 
 
 def as_text(report: Report) -> str:
@@ -62,7 +77,9 @@ def as_text(report: Report) -> str:
     if not report.commits and not report.blocked:
         lines.append("Nothing to commit.")
     for number, commit in enumerate(report.commits, start=1):
-        lines.append(f"{number}. {commit.message}")
+        added, removed, binary = total_lines(report, commit)
+        size = f"+{added} -{removed}" + (f", {binary} binary" if binary else "")
+        lines.append(f"{number}. {commit.message} ({size})")
         lines.extend(f"     {c.status}: {c.path}" for c in commit.changes)
     if report.blocked:
         lines.append("Blocked:")
@@ -73,16 +90,30 @@ def as_text(report: Report) -> str:
     return "\n".join(lines)
 
 
+def commit_as_dict(report: Report, commit: PlannedCommit) -> dict:
+    added, removed, _ = total_lines(report, commit)
+    files = []
+    for change in commit.changes:
+        # Binary files get null, so they are not mistaken for "no lines changed".
+        file_added, file_removed = report.lines[change] or (None, None)
+        files.append({
+            "status": change.status,
+            "path": change.path,
+            "lines_added": file_added,
+            "lines_removed": file_removed,
+        })
+    return {
+        "message": commit.message,
+        "lines_added": added,
+        "lines_removed": removed,
+        "files": files,
+    }
+
+
 def as_dict(report: Report) -> dict:
     return {
         "name": report.name,
-        "commits": [
-            {
-                "message": commit.message,
-                "files": [{"status": c.status, "path": c.path} for c in commit.changes],
-            }
-            for commit in report.commits
-        ],
+        "commits": [commit_as_dict(report, commit) for commit in report.commits],
         "blocked": [
             {"status": c.status, "path": c.path, "reason": reason}
             for c, reason in report.blocked

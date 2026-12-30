@@ -36,7 +36,14 @@ class CliTests(unittest.TestCase):
             "name": "my-app",
             "commits": [{
                 "message": "feat: add app.py",
-                "files": [{"status": "added", "path": "app.py"}],
+                "lines_added": 1,
+                "lines_removed": 0,
+                "files": [{
+                    "status": "added",
+                    "path": "app.py",
+                    "lines_added": 1,
+                    "lines_removed": 0,
+                }],
             }],
             "blocked": [
                 {"status": "added", "path": ".env", "reason": "environment file"},
@@ -66,6 +73,16 @@ class CliTests(unittest.TestCase):
     def test_text_is_still_the_default(self):
         code, out, _ = self.run_cli(self.root)
         self.assertEqual((code, out), (0, "== my-app\nNothing to commit.\n"))
+
+    def test_shows_line_counts_and_binary_files(self):
+        (self.root / "src").mkdir()
+        (self.root / "src" / "app.py").write_text("one\ntwo\n")
+        (self.root / "src" / "logo.png").write_bytes(b"\x89PNG\0")
+        _, out, _ = self.run_cli(self.root)
+        self.assertIn("1. feat: add 2 files in src (+2 -0, 1 binary)\n", out)
+        _, out, _ = self.run_cli("--json", self.root)
+        logo = json.loads(out)[0]["commits"][0]["files"][1]
+        self.assertEqual((logo["path"], logo["lines_added"]), ("src/logo.png", None))
 
     def test_ignored_warning_is_planned_but_still_shown(self):
         (self.root / ".commitagentignore").write_text("fake.pem\n")
