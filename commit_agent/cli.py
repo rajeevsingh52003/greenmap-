@@ -6,11 +6,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .checks import TOO_LARGE, check_file
+from . import checks
 from .config import Config, ConfigError, load
 from .ignore import IGNORE_FILE, is_ignored, load as load_ignore
 from .planner import PlannedCommit, plan
-from .repo import Change, RepoError, changed_files, validate
+from .repo import Change, RepoError, changed_files, staged_contents, validate
 
 
 @dataclass(frozen=True)
@@ -23,13 +23,32 @@ class Report:
     allowed: list[tuple[Change, str]]  # warnings the project chose to ignore
 
 
+def find_problem(
+    root: Path, change: Change, staged: dict[str, bytes | None]
+) -> str | None:
+    """Check a file on disk and, if it is staged, the version git would commit."""
+    reasons = []
+    if change.status != "deleted":
+        reasons.append(checks.check_file(root, change.path))
+    # A file deleted from disk can still have a staged version.
+    if change.path in staged:
+        reasons.append(checks.check_staged(change.path, staged[change.path]))
+    found = [reason for reason in reasons if reason]
+    # Size wins, because it is the one reason .commitagentignore cannot allow.
+    found.sort(key=lambda reason: reason not in checks.SIZE_REASONS)
+    return found[0] if found else None
+
+
 def inspect(root: Path, email: str | None = None) -> Report:
     validate(root, email)
     patterns = load_ignore(root)
+    staged = staged_contents(root, checks.MAX_BYTES)
     safe, blocked, allowed = [], [], []
     for change in changed_files(root):
-        reason = None if change.status == "deleted" else check_file(root, change.path)
-        if reason and (reason == TOO_LARGE or not is_ignored(change.path, patterns)):
+        reason = find_problem(root, change, staged)
+        if reason and (
+            reason in checks.SIZE_REASONS or not is_ignored(change.path, patterns)
+        ):
             blocked.append((change, reason))
             continue
         if reason:

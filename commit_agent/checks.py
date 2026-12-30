@@ -5,6 +5,8 @@ from pathlib import Path, PurePosixPath
 
 MAX_BYTES = 10 * 1024 * 1024
 TOO_LARGE = "larger than 10 MB"
+STAGED_TOO_LARGE = "staged version is larger than 10 MB"
+SIZE_REASONS = {TOO_LARGE, STAGED_TOO_LARGE}  # facts, so never a false alarm
 
 BUILD_DIRS = {
     "node_modules", "build", "dist", "target", "__pycache__",
@@ -58,3 +60,14 @@ def check_file(root: Path, path: str) -> str | None:
     if reason or not is_regular:
         return reason
     return check_text(full.read_text(encoding="utf-8", errors="ignore"))
+
+
+def check_staged(path: str, content: bytes | None) -> str | None:
+    """Run every check on the staged version of a file. None means it was too large."""
+    if content is None:
+        return STAGED_TOO_LARGE
+    reason = check_path(path)
+    if reason:
+        return reason
+    reason = check_text(content.decode("utf-8", errors="ignore"))
+    return f"{reason} of the staged version" if reason else None

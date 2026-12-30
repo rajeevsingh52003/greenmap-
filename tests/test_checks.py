@@ -63,5 +63,19 @@ class CheckFileTests(unittest.TestCase):
                 )
 
 
+class CheckStagedTests(unittest.TestCase):
+    def test_says_the_secret_is_in_the_staged_version(self):
+        content = ("first line\nAKIA" + "A" * 16).encode()
+        self.assertEqual(
+            checks.check_staged("app.py", content),
+            "possible AWS access key on line 2 of the staged version",
+        )
+
+    def test_checks_the_path_and_size_too(self):
+        self.assertEqual(checks.check_staged(".env", b""), "environment file")
+        self.assertEqual(checks.check_staged("a.csv", None), checks.STAGED_TOO_LARGE)
+        self.assertIsNone(checks.check_staged("app.py", b"print('hi')\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

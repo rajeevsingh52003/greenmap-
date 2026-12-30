@@ -92,6 +92,35 @@ class CliTests(unittest.TestCase):
         self.assertEqual(report["allowed"], [])
         self.assertEqual(report["blocked"][0]["reason"], checks.TOO_LARGE)
 
+    def test_blocks_a_secret_that_is_only_in_the_staged_version(self):
+        # Joined at runtime so scanners don't flag this file.
+        fake = "hunter2" + "hunter2"
+        for name in ("edited.py", "deleted.py"):
+            (self.root / name).write_text("pass" + f'word = "{fake}"\n')
+        git(self.root, "add", ".")
+        (self.root / "edited.py").write_text("print('clean now')\n")
+        (self.root / "deleted.py").unlink()
+        _, out, _ = self.run_cli("--json", self.root)
+        report = json.loads(out)[0]
+        self.assertEqual(report["commits"], [])
+        reason = "possible hard-coded secret on line 1 of the staged version"
+        self.assertEqual(
+            {f["path"]: f["reason"] for f in report["blocked"]},
+            {"edited.py": reason, "deleted.py": reason},
+        )
+        self.assertNotIn(fake, out)
+
+    def test_large_staged_version_cannot_be_ignored(self):
+        (self.root / ".commitagentignore").write_text("fake.pem\n")
+        (self.root / "fake.pem").write_text("x" * 50)
+        git(self.root, "add", "fake.pem")
+        (self.root / "fake.pem").write_text("small")
+        with patch.object(checks, "MAX_BYTES", 40):
+            _, out, _ = self.run_cli("--json", self.root)
+        report = json.loads(out)[0]
+        self.assertEqual(report["allowed"], [])
+        self.assertEqual(report["blocked"][0]["reason"], checks.STAGED_TOO_LARGE)
+
 
 if __name__ == "__main__":
     unittest.main()
