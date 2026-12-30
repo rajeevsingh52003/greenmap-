@@ -12,6 +12,7 @@ Version 0.1 is **preview only**: it never commits, pushes or edits anything.
 - Scans changed files for likely secrets, and reports the line but never the secret
 - Checks the staged version too, because that is what git would commit
 - Groups changes by type and folder, and suggests a message for each commit
+- Shows how many lines each commit adds and removes
 
 The secret scan uses a few simple patterns. It can miss secrets, so still review
 your changes.
@@ -29,14 +30,17 @@ Example output:
 
 ```
 == my-app
-1. feat: add 2 files in src
+1. feat: add 2 files in src (+58 -0)
      added: src/cart.py
      added: src/checkout.py
-2. docs: update README.md
+2. docs: update README.md (+4 -1)
      modified: README.md
 Blocked:
      .env (environment file)
 ```
+
+`+58 -0` means 58 lines added and none removed since the last commit. Images and
+other binary files have no lines, so they are counted apart: `(+58 -0, 1 binary)`.
 
 ### Staged files
 
@@ -106,7 +110,16 @@ python -m commit_agent path/to/project --json
     "commits": [
       {
         "message": "docs: update README.md",
-        "files": [{"status": "modified", "path": "README.md"}]
+        "lines_added": 4,
+        "lines_removed": 1,
+        "files": [
+          {
+            "status": "modified",
+            "path": "README.md",
+            "lines_added": 4,
+            "lines_removed": 1
+          }
+        ]
       }
     ],
     "blocked": [
@@ -118,7 +131,8 @@ python -m commit_agent path/to/project --json
 ```
 
 The output is always one list with one entry per project. A project that was
-skipped has only `repo` and `error`, and the exit code is 1.
+skipped has only `repo` and `error`, and the exit code is 1. The line counts of a
+binary file are `null`.
 
 ## Run the tests
 
