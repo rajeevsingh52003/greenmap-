@@ -10,6 +10,7 @@ Version 0.1 is **preview only**: it never commits, pushes or edits anything.
 - Checks that each folder is its own git repo with an `origin` remote
 - Blocks `.env` files, credentials, build output and files over 10 MB
 - Scans changed files for likely secrets, and reports the line but never the secret
+- Checks the staged version too, because that is what git would commit
 - Groups changes by type and folder, and suggests a message for each commit
 
 The secret scan uses a few simple patterns. It can miss secrets, so still review
@@ -36,6 +37,18 @@ Example output:
 Blocked:
      .env (environment file)
 ```
+
+### Staged files
+
+`git add` saves a copy of the file as it is at that moment. If you stage a file
+with a password in it and then remove the password, the staged copy still has it:
+
+```
+Blocked:
+     app.py (possible hard-coded secret on line 3 of the staged version)
+```
+
+Run `git add app.py` again to replace the staged copy with the clean one.
 
 ### Config file
 
