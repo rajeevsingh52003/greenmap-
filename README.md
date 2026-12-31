@@ -13,6 +13,7 @@ Version 0.1 is **preview only**: it never commits, pushes or edits anything.
 - Checks the staged version too, because that is what git would commit
 - Groups changes by type and folder, and suggests a message for each commit
 - Shows how many lines each commit adds and removes
+- Finds the command that runs the project's tests (it does not run it yet)
 
 The secret scan uses a few simple patterns. It can miss secrets, so still review
 your changes.
@@ -37,6 +38,7 @@ Example output:
      modified: README.md
 Blocked:
      .env (environment file)
+Test command: python -m pytest
 ```
 
 `+58 -0` means 58 lines added and none removed since the last commit. Images and
@@ -53,6 +55,21 @@ Blocked:
 ```
 
 Run `git add app.py` again to replace the staged copy with the clean one.
+
+### Test command
+
+The preview looks at the files in the project's top folder to find the command
+that runs its tests:
+
+| Project | What it looks for | Command |
+| --- | --- | --- |
+| Python | `pytest` in the project files, or a `conftest.py` | `python -m pytest` |
+| Python | Other `test_*.py` files | `python -m unittest` |
+| Node | A `test` script in `package.json` | `npm test`, `yarn test` or `pnpm test` |
+| Gradle | `build.gradle` or `settings.gradle` (also `.kts`) | `./gradlew test`, or `gradle test` without a wrapper |
+
+A project that mixes languages gets one line for each. If nothing is found, the
+line is left out. Projects inside subfolders are not searched.
 
 ### Config file
 
@@ -125,7 +142,8 @@ python -m commit_agent path/to/project --json
     "blocked": [
       {"status": "added", "path": ".env", "reason": "environment file"}
     ],
-    "allowed": []
+    "allowed": [],
+    "test_commands": ["python -m pytest"]
   }
 ]
 ```
