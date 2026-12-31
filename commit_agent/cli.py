@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import checks
 from .config import Config, ConfigError, load
+from .detect import Command, find_commands
 from .ignore import IGNORE_FILE, is_ignored, load as load_ignore
 from .lines import LineCount, count_lines
 from .planner import PlannedCommit, plan
@@ -23,6 +24,7 @@ class Report:
     blocked: list[tuple[Change, str]]
     allowed: list[tuple[Change, str]]  # warnings the project chose to ignore
     lines: dict[Change, LineCount]
+    tests: tuple[Command, ...]  # how to run the project's tests
 
 
 def find_problem(
@@ -57,7 +59,8 @@ def inspect(root: Path, email: str | None = None) -> Report:
             allowed.append((change, reason))
         safe.append(change)
     return Report(
-        root.resolve().name, plan(safe), blocked, allowed, count_lines(root, safe)
+        root.resolve().name, plan(safe), blocked, allowed, count_lines(root, safe),
+        find_commands(root),
     )
 
 
@@ -87,6 +90,7 @@ def as_text(report: Report) -> str:
     if report.allowed:
         lines.append(f"Allowed by {IGNORE_FILE}:")
         lines.extend(f"     {c.path} ({reason})" for c, reason in report.allowed)
+    lines.extend(f"Test command: {' '.join(command)}" for command in report.tests)
     return "\n".join(lines)
 
 
@@ -122,6 +126,7 @@ def as_dict(report: Report) -> dict:
             {"status": c.status, "path": c.path, "reason": reason}
             for c, reason in report.allowed
         ],
+        "test_commands": [" ".join(command) for command in report.tests],
     }
 
 

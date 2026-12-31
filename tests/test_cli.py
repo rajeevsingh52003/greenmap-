@@ -49,6 +49,7 @@ class CliTests(unittest.TestCase):
                 {"status": "added", "path": ".env", "reason": "environment file"},
             ],
             "allowed": [],
+            "test_commands": [],
         }])
 
     def test_json_never_contains_the_secret(self):
@@ -83,6 +84,15 @@ class CliTests(unittest.TestCase):
         _, out, _ = self.run_cli("--json", self.root)
         logo = json.loads(out)[0]["commits"][0]["files"][1]
         self.assertEqual((logo["path"], logo["lines_added"]), ("src/logo.png", None))
+
+    def test_shows_the_test_command(self):
+        (self.root / "test_app.py").write_text("import unittest\n")
+        _, out, _ = self.run_cli(self.root)
+        self.assertTrue(out.endswith("\nTest command: python -m unittest\n"))
+        _, out, _ = self.run_cli("--json", self.root)
+        self.assertEqual(
+            json.loads(out)[0]["test_commands"], ["python -m unittest"]
+        )
 
     def test_ignored_warning_is_planned_but_still_shown(self):
         (self.root / ".commitagentignore").write_text("fake.pem\n")
