@@ -50,6 +50,7 @@ class CliTests(unittest.TestCase):
             ],
             "allowed": [],
             "test_commands": [],
+            "test_results": [],
         }])
 
     def test_json_never_contains_the_secret(self):
@@ -92,6 +93,37 @@ class CliTests(unittest.TestCase):
         _, out, _ = self.run_cli("--json", self.root)
         self.assertEqual(
             json.loads(out)[0]["test_commands"], ["python -m unittest"]
+        )
+
+    def test_runs_the_tests_only_when_asked(self):
+        (self.root / "test_app.py").write_text(
+            "import unittest\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_it(self):\n"
+            "        open('ran.txt', 'w').close()\n"
+        )
+        code, out, _ = self.run_cli(self.root)
+        self.assertEqual(code, 0)
+        self.assertFalse((self.root / "ran.txt").exists())
+        code, out, err = self.run_cli("--test", self.root)
+        self.assertEqual(code, 0)
+        self.assertTrue((self.root / "ran.txt").exists())
+        self.assertRegex(
+            out, r"\nTest command: python -m unittest \(passed, \d+\.\ds\)\n$"
+        )
+        self.assertNotIn("ran.txt", out)  # the plan is made before the tests run
+        self.assertIn("Running python -m unittest in my-app", err)
+
+    def test_failing_tests_are_reported_and_set_the_exit_code(self):
+        (self.root / "test_app.py").write_text("raise ValueError\n")
+        code, out, _ = self.run_cli("--json", "--test", self.root)
+        self.assertEqual(code, 1)
+        report = json.loads(out)[0]
+        self.assertEqual(report["commits"][0]["message"], "test: add test_app.py")
+        result = report["test_results"][0]
+        self.assertEqual(
+            (result["command"], result["status"], result["exit_code"]),
+            ("python -m unittest", "failed", 1),
         )
 
     def test_ignored_warning_is_planned_but_still_shown(self):

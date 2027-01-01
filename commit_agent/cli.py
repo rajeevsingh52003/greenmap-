@@ -3,7 +3,7 @@
 import argparse
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import checks
@@ -13,6 +13,7 @@ from .ignore import IGNORE_FILE, is_ignored, load as load_ignore
 from .lines import LineCount, count_lines
 from .planner import PlannedCommit, plan
 from .repo import Change, RepoError, changed_files, staged_contents, validate
+from .runner import TestResult, run_tests
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,7 @@ class Report:
     allowed: list[tuple[Change, str]]  # warnings the project chose to ignore
     lines: dict[Change, LineCount]
     tests: tuple[Command, ...]  # how to run the project's tests
+    results: tuple[TestResult, ...] = ()  # empty unless --test was used
 
 
 def find_problem(
@@ -64,6 +66,16 @@ def inspect(root: Path, email: str | None = None) -> Report:
     )
 
 
+def with_test_results(root: Path, report: Report) -> Report:
+    """Run every test command. Slow, and it runs the project's own code."""
+    results = []
+    for command in report.tests:
+        # Goes to stderr, so it never mixes with the JSON.
+        print(f"Running {' '.join(command)} in {report.name}...", file=sys.stderr)
+        results.append(run_tests(root, command))
+    return replace(report, results=tuple(results))
+
+
 def total_lines(report: Report, commit: PlannedCommit) -> tuple[int, int, int]:
     """Return the lines added, the lines removed and the number of binary files."""
     counts = [report.lines[change] for change in commit.changes]
@@ -90,7 +102,13 @@ def as_text(report: Report) -> str:
     if report.allowed:
         lines.append(f"Allowed by {IGNORE_FILE}:")
         lines.extend(f"     {c.path} ({reason})" for c, reason in report.allowed)
-    lines.extend(f"Test command: {' '.join(command)}" for command in report.tests)
+    results = {result.command: result for result in report.results}
+    for command in report.tests:
+        line = f"Test command: {' '.join(command)}"
+        if command in results:
+            result = results[command]
+            line += f" ({result.status}, {result.seconds:.1f}s)"
+        lines.append(line)
     return "\n".join(lines)
 
 
@@ -127,18 +145,31 @@ def as_dict(report: Report) -> dict:
             for c, reason in report.allowed
         ],
         "test_commands": [" ".join(command) for command in report.tests],
+        "test_results": [
+            {
+                "command": " ".join(result.command),
+                "status": result.status,
+                "exit_code": result.exit_code,
+                "seconds": round(result.seconds, 1),
+            }
+            for result in report.results
+        ],
     }
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="commit-agent",
-        description="Preview safe, well-grouped commits. Never changes your repos.",
+        description="Preview safe, well-grouped commits. Never commits or pushes.",
     )
     parser.add_argument("repos", nargs="*", type=Path, help="project folders to check")
     parser.add_argument("--email", help="skip repos whose git user.email is different")
     parser.add_argument("--config", type=Path, help="JSON file with repos and email")
     parser.add_argument("--json", action="store_true", help="print the preview as JSON")
+    parser.add_argument(
+        "--test", action="store_true",
+        help="also run each project's tests (this runs the project's own code)",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -161,6 +192,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"== {root}\nSkipped: {error}", file=sys.stderr)
             results.append({"repo": str(root), "error": str(error)})
             continue
+        if args.test:
+            report = with_test_results(root, report)
+            failed = failed or not all(result.ok for result in report.results)
         if args.json:
             results.append({"repo": str(root), **as_dict(report)})
         else:
