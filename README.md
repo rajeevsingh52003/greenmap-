@@ -3,7 +3,7 @@
 A small command-line tool that looks at the unfinished work in your projects and
 shows how it could be split into clean, safe commits.
 
-Version 0.1 is **preview only**: it never commits, pushes or edits anything.
+Version 0.1 is **preview only**: it never commits, pushes or edits your files.
 
 ## What it does
 
@@ -13,7 +13,7 @@ Version 0.1 is **preview only**: it never commits, pushes or edits anything.
 - Checks the staged version too, because that is what git would commit
 - Groups changes by type and folder, and suggests a message for each commit
 - Shows how many lines each commit adds and removes
-- Finds the command that runs the project's tests (it does not run it yet)
+- Finds the command that runs the project's tests, and runs it if you add `--test`
 
 The secret scan uses a few simple patterns. It can miss secrets, so still review
 your changes.
@@ -70,6 +70,28 @@ that runs its tests:
 
 A project that mixes languages gets one line for each. If nothing is found, the
 line is left out. Projects inside subfolders are not searched.
+
+### Run the project's tests
+
+Add `--test` to run those commands and see the result next to each one:
+
+```
+python -m commit_agent path/to/project --test
+```
+
+```
+Test command: python -m pytest (passed, 3.2s)
+```
+
+The result is `passed`, `failed`, `no tests ran`, `timed out` (after 10 minutes)
+or `could not start` (the program is not installed). The exit code is 1 unless
+every result is `passed` or `no tests ran`.
+
+- This runs the project's own code, so only use it on projects you trust. Without
+  `--test`, no project code is run.
+- The tests use the files on disk, including any that are blocked or not staged.
+- The test output is not shown, because logs can contain secrets. If the tests
+  fail, run the command yourself to see why.
 
 ### Config file
 
@@ -143,14 +165,21 @@ python -m commit_agent path/to/project --json
       {"status": "added", "path": ".env", "reason": "environment file"}
     ],
     "allowed": [],
-    "test_commands": ["python -m pytest"]
+    "test_commands": ["python -m pytest"],
+    "test_results": []
   }
 ]
 ```
 
 The output is always one list with one entry per project. A project that was
 skipped has only `repo` and `error`, and the exit code is 1. The line counts of a
-binary file are `null`.
+binary file are `null`. With `--test`, `test_results` has one entry per command:
+
+```json
+{"command": "python -m pytest", "status": "passed", "exit_code": 0, "seconds": 3.2}
+```
+
+`exit_code` is `null` if the tests timed out or could not start.
 
 ## Run the tests
 

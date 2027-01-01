@@ -8,7 +8,7 @@ Each item is small enough to build and test in one sitting. Work from the top.
 - [x] Scan staged content as well as the files on disk
 - [x] Show added and removed line counts for each planned commit
 - [x] Detect a project's test command (Python, Node, Gradle)
-- [ ] Run the tests and show the result in the preview
+- [x] Run the tests and show the result in the preview
 - [ ] Add a `commit` command that asks before making each commit
 - [ ] Let the user edit a suggested message before committing
 - [ ] Warn when the local branch is behind the remote
