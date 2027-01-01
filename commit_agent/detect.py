@@ -1,6 +1,6 @@
 """Work out how a project runs its tests, from the files in its top folder.
 
-Nothing is run here. The commands are only shown in the preview.
+Nothing is run here. See runner.py for that.
 """
 
 import json
