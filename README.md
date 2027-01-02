@@ -3,7 +3,8 @@
 A small command-line tool that looks at the unfinished work in your projects and
 shows how it could be split into clean, safe commits.
 
-Version 0.1 is **preview only**: it never commits, pushes or edits your files.
+The preview changes nothing. The `commit` command makes the commits, but it asks you
+before each one. The tool never pushes, and never edits your files.
 
 ## What it does
 
@@ -13,6 +14,7 @@ Version 0.1 is **preview only**: it never commits, pushes or edits your files.
 - Checks the staged version too, because that is what git would commit
 - Groups changes by type and folder, and suggests a message for each commit
 - Shows how many lines each commit adds and removes
+- Makes the commits with `commit`, asking before each one
 - Finds the command that runs the project's tests, and runs it if you add `--test`
 
 The secret scan uses a few simple patterns. It can miss secrets, so still review
@@ -43,6 +45,35 @@ Test command: python -m pytest
 
 `+58 -0` means 58 lines added and none removed since the last commit. Images and
 other binary files have no lines, so they are counted apart: `(+58 -0, 1 binary)`.
+
+### Make the commits
+
+```
+python -m commit_agent commit path/to/project
+```
+
+```
+== my-app
+Blocked:
+     .env (environment file)
+1. feat: add 2 files in src (+58 -0)
+     added: src/cart.py
+     added: src/checkout.py
+Make this commit? [y/N/q] y
+Committed 3f2a9c1.
+```
+
+Type `y` to make the commit, `n` (or just Enter) to skip it, or `q` to stop.
+
+- Files are committed as they are on disk, even if a different copy is staged.
+- Just before each commit, the exact content is scanned again, in case a file
+  changed while you were reading.
+- Only the files listed are committed. Anything else you staged stays staged.
+- If a commit is refused, for example by a git hook, your staged files stay as they
+  were and the exit code is 1.
+- It will not commit in the middle of a merge, rebase, cherry-pick or revert.
+- `--email` and `--config` work here too. For a folder that is itself called
+  `commit`, type `./commit`.
 
 ### Staged files
 
