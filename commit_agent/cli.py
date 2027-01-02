@@ -1,4 +1,4 @@
-"""Command line: preview the commits the agent would make."""
+"""Command line: preview the planned commits, or make them one by one."""
 
 import argparse
 import json
@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import checks
+from .committer import make_commit
 from .config import Config, ConfigError, load
 from .detect import Command, find_commands
 from .ignore import IGNORE_FILE, is_ignored, load as load_ignore
@@ -87,21 +88,33 @@ def total_lines(report: Report, commit: PlannedCommit) -> tuple[int, int, int]:
     )
 
 
-def as_text(report: Report) -> str:
-    lines = [f"== {report.name}"]
-    if not report.commits and not report.blocked:
-        lines.append("Nothing to commit.")
-    for number, commit in enumerate(report.commits, start=1):
-        added, removed, binary = total_lines(report, commit)
-        size = f"+{added} -{removed}" + (f", {binary} binary" if binary else "")
-        lines.append(f"{number}. {commit.message} ({size})")
-        lines.extend(f"     {c.status}: {c.path}" for c in commit.changes)
+def commit_lines(report: Report, number: int, commit: PlannedCommit) -> list[str]:
+    added, removed, binary = total_lines(report, commit)
+    size = f"+{added} -{removed}" + (f", {binary} binary" if binary else "")
+    return [
+        f"{number}. {commit.message} ({size})",
+        *(f"     {c.status}: {c.path}" for c in commit.changes),
+    ]
+
+
+def warning_lines(report: Report) -> list[str]:
+    lines = []
     if report.blocked:
         lines.append("Blocked:")
         lines.extend(f"     {c.path} ({reason})" for c, reason in report.blocked)
     if report.allowed:
         lines.append(f"Allowed by {IGNORE_FILE}:")
         lines.extend(f"     {c.path} ({reason})" for c, reason in report.allowed)
+    return lines
+
+
+def as_text(report: Report) -> str:
+    lines = [f"== {report.name}"]
+    if not report.commits and not report.blocked:
+        lines.append("Nothing to commit.")
+    for number, commit in enumerate(report.commits, start=1):
+        lines.extend(commit_lines(report, number, commit))
+    lines.extend(warning_lines(report))
     results = {result.command: result for result in report.results}
     for command in report.tests:
         line = f"Test command: {' '.join(command)}"
@@ -157,30 +170,104 @@ def as_dict(report: Report) -> dict:
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="commit-agent",
-        description="Preview safe, well-grouped commits. Never commits or pushes.",
-    )
+def ask() -> str:
+    """Return "y", "n" or "q". Only a clear yes makes a commit."""
+    while True:
+        try:
+            answer = input("Make this commit? [y/N/q] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return "q"  # no one is there to say yes
+        if answer in {"y", "yes"}:
+            return "y"
+        if answer in {"", "n", "no"}:
+            return "n"
+        if answer in {"q", "quit"}:
+            return "q"
+        print("Type y for yes, n for no, or q to quit.")
+
+
+def commit_repo(root: Path, report: Report) -> tuple[bool, bool]:
+    """Ask about each planned commit. Return (every commit worked, user quit)."""
+    print("\n".join([f"== {report.name}", *warning_lines(report)]))
+    if not report.commits:
+        print("Nothing to commit.")
+    worked = True
+    for number, commit in enumerate(report.commits, start=1):
+        print("\n".join(commit_lines(report, number, commit)))
+        answer = ask()
+        if answer == "q":
+            return worked, True
+        if answer == "n":
+            print("Skipped.")
+            continue
+        try:
+            print(f"Committed {make_commit(root, commit)}.")
+        except RepoError as error:
+            worked = False
+            print(f"Commit problem: {error}", file=sys.stderr)
+    return worked, False
+
+
+def add_repo_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("repos", nargs="*", type=Path, help="project folders to check")
     parser.add_argument("--email", help="skip repos whose git user.email is different")
     parser.add_argument("--config", type=Path, help="JSON file with repos and email")
+
+
+def read_repo_options(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> tuple[list[Path], str | None]:
+    try:
+        config = load(args.config) if args.config else Config()
+    except ConfigError as error:
+        parser.error(str(error))
+    # Anything typed on the command line wins over the config file.
+    repos = args.repos or list(config.repos)
+    if not repos:
+        parser.error("name at least one project folder, or list them in a --config file")
+    return repos, args.email or config.email
+
+
+def commit_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="commit-agent commit",
+        description="Ask about each planned commit, then make it. Never pushes.",
+    )
+    add_repo_options(parser)
+    repos, email = read_repo_options(parser, parser.parse_args(argv))
+    failed = False
+    for root in repos:
+        try:
+            report = inspect(root, email)
+        except RepoError as error:
+            failed = True
+            print(f"== {root}\nSkipped: {error}", file=sys.stderr)
+            continue
+        worked, quit_now = commit_repo(root, report)
+        failed = failed or not worked
+        if quit_now:
+            break
+    return 1 if failed else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["commit"]:
+        return commit_main(argv[1:])
+    parser = argparse.ArgumentParser(
+        prog="commit-agent",
+        description="Preview safe, well-grouped commits. Changes nothing.",
+        epilog="To make the commits, asking before each one: commit-agent commit FOLDER",
+    )
+    add_repo_options(parser)
     parser.add_argument("--json", action="store_true", help="print the preview as JSON")
     parser.add_argument(
         "--test", action="store_true",
         help="also run each project's tests (this runs the project's own code)",
     )
     args = parser.parse_args(argv)
-
-    try:
-        config = load(args.config) if args.config else Config()
-    except ConfigError as error:
-        parser.error(str(error))
-    # Anything typed on the command line wins over the config file.
-    repos = args.repos or config.repos
-    email = args.email or config.email
-    if not repos:
-        parser.error("name at least one project folder, or list them in a --config file")
+    repos, email = read_repo_options(parser, args)
 
     failed = False
     results = []

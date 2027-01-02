@@ -37,6 +37,8 @@ def check_path(path: str) -> str | None:
         return "credentials file"
     if any(part.lower() in BUILD_DIRS for part in p.parts[:-1]):
         return "build output"
+    if path.endswith("/"):  # git lists a repo inside this repo as a folder
+        return "separate git repo"
     return None
 
 
