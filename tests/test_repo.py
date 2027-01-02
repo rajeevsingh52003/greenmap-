@@ -15,7 +15,7 @@ class ParseStatusTests(unittest.TestCase):
             Change("added", "new file.py"),
             Change("modified", "app.py"),
             Change("deleted", "old.py"),
-            Change("renamed", "after.py"),
+            Change("renamed", "after.py", "before.py"),
         ])
 
     def test_stops_on_conflicts(self):
